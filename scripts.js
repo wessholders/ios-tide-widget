@@ -1,16 +1,25 @@
+// --- STATE MANAGEMENT ---
+let isSidebarOpen = false;
+let highlightedLayer = null;
+
+const defaultMarkerStyle = { radius: 5.5, fillColor: "#3b82f6", color: "#ffffff", weight: 1.5, fillOpacity: 0.85 };
+const activeMarkerStyle = { radius: 8, fillColor: "#ffe600", color: "#ffffff", weight: 2, fillOpacity: 1 };
+
 // --- LEAFLET & MAP SETUP ---
-const map = L.map('map', { zoomControl: false, preferCanvas: true }).setView([39.8283, -98.5795], 4);
+const map = L.map('map', { zoomControl: false }).setView([39.8283, -98.5795], 4);
 L.control.zoom({ position: 'bottomright' }).addTo(map);
+
+// Keep your internal USACE URL here if you changed it, otherwise OSM
 L.tileLayer('https://{s}.basemaps.cartocdn.com/light_nolabels/{z}/{x}/{y}{r}.png', {
     maxZoom: 19,
     attribution: '&copy; CARTO'
 }).addTo(map);
-// Replace the CARTO tileLayer with standard OSM for testing:
-// L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
-//     maxZoom: 19,
-//     attribution: '&copy; OpenStreetMap'
-// }).addTo(map);//TEST
 
+// Observe Map Container resizing to keep Leaflet smooth during sidebar transition
+const resizeObserver = new ResizeObserver(() => {
+    map.invalidateSize();
+});
+resizeObserver.observe(document.getElementById('map'));
 
 const searchableStations = [];
 const searchInput = document.getElementById('station-search');
@@ -149,7 +158,7 @@ function renderError(msg, container) {
     container.innerHTML = `<div style="color:red; font-size:12px; text-align:center; padding:20px;">⚠️ Error: ${msg}</div>`;
 }
 
-async function initTideWidget(stationId, stationName, container) {
+async function initTideWidget(stationId, stationName, container, isSidebarContext = false) {
     container.innerHTML = `
         <div class="app-container">
             <header>
@@ -163,6 +172,7 @@ async function initTideWidget(stationId, stationName, container) {
                 </div>
                 <div class="chart-container"><div class="loader"></div></div>
                 <div class="tide-display"></div>
+                ${!isSidebarContext ? `<button class="btn-more-data">More Data &rarr;</button>` : ''}
             </div>
         </div>`;
 
@@ -171,36 +181,67 @@ async function initTideWidget(stationId, stationName, container) {
         drawChart(data, container.querySelector('.chart-container'));
         renderList(data.hilo, container.querySelector('.tide-display'));
     }
+
+    if (!isSidebarContext) {
+        const btn = container.querySelector('.btn-more-data');
+        if (btn) btn.addEventListener('click', () => openSidebar(stationId, stationName));
+    }
 }
 
-// --- CUSTOM MAP CENTERING LOGIC ---
+// --- MAP HIGHLIGHTING & CENTERING ---
+function setHighlight(layer) {
+    if (highlightedLayer) {
+        highlightedLayer.setStyle(defaultMarkerStyle);
+    }
+    if (layer) {
+        layer.setStyle(activeMarkerStyle);
+        layer.bringToFront();
+        highlightedLayer = layer;
+    }
+}
+
 function centerMapOnPopup(latlng, zoomLevel) {
     const targetZoom = zoomLevel || map.getZoom();
     const pxPoint = map.project(latlng, targetZoom);
-    
-    // Y is subtracted to move the camera UP, which pushes the marker DOWN on screen.
-    // ~190px is about half the popup height plus some padding.
-    pxPoint.y -= 190; 
-    
+    pxPoint.y -= 190; // Offset for popup height
     const targetLatLng = map.unproject(pxPoint, targetZoom);
     map.flyTo(targetLatLng, targetZoom, { animate: true, duration: 0.8 });
 }
 
+// --- SIDEBAR LOGIC ---
+function openSidebar(stationId, stationName) {
+    const match = searchableStations.find(s => s.id === String(stationId));
+    if (!match) return;
+
+    isSidebarOpen = true;
+    document.body.classList.add('show-sidebar');
+    map.closePopup();
+    
+    setHighlight(match.layer);
+    
+    // Pan map to center marker in the new Shrunk Map view.
+    map.flyTo(match.layer.getLatLng(), 8, { animate: true, duration: 0.6 });
+
+    const contentContainer = document.getElementById('sidebar-content');
+    initTideWidget(stationId, stationName, contentContainer, true);
+}
+
+document.getElementById('close-sidebar').addEventListener('click', (e) => {
+    e.preventDefault();
+    isSidebarOpen = false;
+    document.body.classList.remove('show-sidebar');
+    setHighlight(null);
+});
 
 // --- GEOJSON FETCH & MAP INTERACTION ---
 fetch('./data/stationIndex.geojson')
     .then(response => {
-        if (!response.ok) {
-            throw new Error("Failed to load GeoJSON. Please ensure you are running this from a local web server (like VS Code's 'Live Server' extension), not by opening the HTML file directly.");
-        }
+        if (!response.ok) throw new Error("Failed to load GeoJSON.");
         return response.json();
     })
     .then(data => {
         L.geoJSON(data, {
-            pointToLayer: (feature, latlng) => L.circleMarker(latlng, {
-                radius: 5.5, fillColor: "#3b82f6", color: "#ffffff",
-                weight: 1.5, opacity: 1, fillOpacity: 0.85
-            }),
+            pointToLayer: (feature, latlng) => L.circleMarker(latlng, defaultMarkerStyle),
             onEachFeature: (feature, layer) => {
                 const props = feature.properties;
                 if (props) {
@@ -210,47 +251,66 @@ fetch('./data/stationIndex.geojson')
                     searchableStations.push({ id: String(id), name: String(name), layer: layer });
                     
                     layer.on('click', (e) => {
-                        centerMapOnPopup(e.latlng);
-                        
-                        const popupContent = document.createElement('div');
-                        activeStationPopup = L.popup({
-                                className: 'tide-widget-popup',
-                                minWidth: 420,
-                                autoPan: false // Prevent Leaflet from overriding our pan
-                            })
-                            .setLatLng(e.latlng)
-                            .setContent(popupContent)
-                            .openOn(map);
-                        
-                        initTideWidget(id, name, popupContent);
+                        if (isSidebarOpen) {
+                            // Direct to Sidebar
+                            setHighlight(layer);
+                            map.flyTo(e.latlng, 8, { animate: true, duration: 0.8 });
+                            const contentContainer = document.getElementById('sidebar-content');
+                            initTideWidget(id, name, contentContainer, true);
+                        } else {
+                            // Standard Popup
+                            setHighlight(layer);
+                            centerMapOnPopup(e.latlng);
+                            
+                            const popupContent = document.createElement('div');
+                            activeStationPopup = L.popup({
+                                    className: 'tide-widget-popup',
+                                    minWidth: 420,
+                                    autoPan: false
+                                })
+                                .setLatLng(e.latlng)
+                                .setContent(popupContent)
+                                .openOn(map);
+                            
+                            initTideWidget(id, name, popupContent, false);
+                        }
                     });
                 }
             }
         }).addTo(map);
     })
-    .catch(error => {
-        console.error(error);
-        alert(error.message); // Make the error highly visible
-    });
+    .catch(error => console.error(error));
+
+// When the popup closes manually (via 'x' or clicking away), remove the highlight
+map.on('popupclose', () => {
+    if (!isSidebarOpen) setHighlight(null);
+});
 
 // --- SEARCH LOGIC ---
 function openStationPopup(match) {
     const latlng = match.layer.getLatLng();
-    centerMapOnPopup(latlng, 8);
+    setHighlight(match.layer);
 
-    setTimeout(() => {
-        const popupContent = document.createElement('div');
-        activeStationPopup = L.popup({
-                className: 'tide-widget-popup',
-                minWidth: 420,
-                autoPan: false
-            })
-            .setLatLng(latlng)
-            .setContent(popupContent)
-            .openOn(map);
-        
-        initTideWidget(match.id, match.name, popupContent);
-    }, 800);
+    if (isSidebarOpen) {
+        map.flyTo(latlng, 8, { animate: true, duration: 1.2 });
+        const contentContainer = document.getElementById('sidebar-content');
+        initTideWidget(match.id, match.name, contentContainer, true);
+    } else {
+        centerMapOnPopup(latlng, 8);
+        setTimeout(() => {
+            const popupContent = document.createElement('div');
+            activeStationPopup = L.popup({
+                    className: 'tide-widget-popup',
+                    minWidth: 420,
+                    autoPan: false
+                })
+                .setLatLng(latlng)
+                .setContent(popupContent)
+                .openOn(map);
+            
+            initTideWidget(match.id, match.name, popupContent, false);
+        }, 800);
+    }
 
     searchInput.value = match.name;
     resultsContainer.style.display = 'none';
