@@ -93,10 +93,13 @@ def runFullMissionCache():
             # 1. GeoJSON Mapping
             try:
                 lon, lat = float(station.get('lng', 0)), float(station.get('lat', 0))
+                properties = {"stationId": stationId, "name": stationName}
+                if station.get("greatlakes"):
+                    properties["greatlakes"] = True
                 geoJsonFeatures.append({
                     "type": "Feature",
                     "geometry": {"type": "Point", "coordinates": [lon, lat]},
-                    "properties": {"stationId": stationId, "name": stationName}
+                    "properties": properties
                 })
             except ValueError:
                 logging.warning(f"{stationId} {stationName}, Warning: Invalid coordinates.")

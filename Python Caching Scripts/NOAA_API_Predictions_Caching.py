@@ -55,8 +55,11 @@ def runColdMission():
             # 1. Map UI Indexing
             try:
                 lon, lat = float(s.get('lng', 0)), float(s.get('lat', 0))
+                properties = {"stationId": sid, "name": sname}
+                if s.get("greatlakes"):
+                    properties["greatlakes"] = True
                 geoJsonFeatures.append({"type": "Feature", "geometry": {"type": "Point", "coordinates": [lon, lat]},
-                                        "properties": {"stationId": sid, "name": sname}})
+                                        "properties": properties})
             except: logging.warning(f"{sid} {sname}, Invalid Coordinates")
             
             # 2. Cold Data Pull

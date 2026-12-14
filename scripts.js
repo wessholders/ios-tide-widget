@@ -113,7 +113,7 @@ function estimateSunEvents(lat, lon, start, end) {
     return { events, polarNight };
 }
 
-async function getTideData(stationId) {
+async function getTideData(stationId, greatLakes = false) {
     const now = Date.now();
     const start = now - dayMs / 2;
     const end = now + dayMs / 2;
@@ -142,29 +142,29 @@ async function getTideData(stationId) {
         });
     }
 
-    const [levels, predictions, extrema] = await Promise.all([
-        request('water_level', 'MLLW'),
-        request('predictions', 'MLLW'),
-        request('predictions&interval=hilo', 'MLLW')
-    ]);
+    // Great Lakes gauges report observed levels relative to Low Water Datum.
+    // Elsewhere, keep the chart and high/low list on the same vertical datum.
+    const datums = greatLakes ? ['LWD'] : ['MSL', 'MLLW'];
+    for (const datum of datums) {
+        const products = [request('water_level', datum)];
+        if (!greatLakes) {
+            products.push(request('predictions', datum), request('predictions&interval=hilo', datum));
+        }
+        const [levels, predictions, extrema] = await Promise.all(products);
+        if (!levels && !predictions && !extrema) return null;
 
-    const pred = readings(predictions?.predictions, start, end);
-    const hilo = readings(extrema?.predictions, start, end);
-    const observedOnly = !pred.length && !hilo.length;
-    const window = observedOnly
-        ? { start: now - dayMs, end: now, total: dayMs }
-        : { start, end, total: dayMs };
-
-    let datum = 'MLLW';
-    let obs = readings(levels?.data, window.start, now);
-    // Never combine MSL observations with MLLW heights on the same axis.
-    if (observedOnly && !obs.length && /datum.*\bMSL\b/i.test(levels?.error?.message || '')) {
-        datum = 'MSL';
-        const fallback = await request('water_level', datum);
-        obs = readings(fallback?.data, window.start, now);
+        const pred = readings(predictions?.predictions, start, end);
+        const hilo = readings(extrema?.predictions, start, end);
+        const observedOnly = !pred.length && !hilo.length;
+        const window = observedOnly
+            ? { start: now - dayMs, end: now, total: dayMs }
+            : { start, end, total: dayMs };
+        const obs = readings(levels?.data, window.start, now);
+        if (obs.length || !observedOnly) {
+            return { obs, pred, hilo, datum, observedOnly, window };
+        }
     }
-    if (!obs.length && observedOnly) return null;
-    return { obs, pred, hilo, datum, observedOnly, window };
+    return null;
 }
 
 function drawChart(data, weatherData, container, polarNight = false) {
@@ -301,7 +301,7 @@ async function initTideWidget(station, container, isSidebarContext = false) {
     if (button) button.addEventListener('click', () => openSidebar(station, container));
 
     const weather = getWeatherData(lat, lon);
-    const tides = await getTideData(id);
+    const tides = await getTideData(id, station.greatLakes);
     if (!chart.isConnected) return;
     if (!tides) {
         subtitle.textContent = 'Water levels';
@@ -311,7 +311,7 @@ async function initTideWidget(station, container, isSidebarContext = false) {
 
     const { obs, pred, hilo, datum, observedOnly } = tides;
     if (observedOnly) {
-        subtitle.textContent = `Last 24 hours (${datum}) · Device time`;
+        subtitle.textContent = `Last 24 hours (${datum})`;
         legend.innerHTML = '<span class="legend-item"><span class="dot obs"></span> Observed water levels only</span>';
         const latest = obs.at(-1);
         list.innerHTML = `<div class="tide-row">
@@ -320,7 +320,7 @@ async function initTideWidget(station, container, isSidebarContext = false) {
         </div>`;
     } else {
         const title = obs.length ? 'Observed vs. Predicted' : 'Tide predictions';
-        subtitle.textContent = `${title} (${datum}) · Device time`;
+        subtitle.textContent = `${title} (${datum})`;
         if (obs.length) legend.innerHTML = '<span class="legend-item"><span class="dot obs"></span> Observed</span>';
         if (pred.length) legend.insertAdjacentHTML('beforeend', '<span class="legend-item"><span class="dot pred"></span> Predicted</span>');
         renderList(hilo, list);
@@ -390,7 +390,7 @@ map.on('popupclose', () => {
     if (!isSidebarOpen) setHighlight(null);
 });
 
-fetch('./data/stationIndex.geojson')
+fetch('./data/stationIndex.geojson?v=regional-datums')
     .then(response => {
         if (!response.ok) throw new Error("Failed to load GeoJSON.");
         return response.json();
@@ -402,9 +402,9 @@ fetch('./data/stationIndex.geojson')
                 title: feature.properties.name
             }),
             onEachFeature: (feature, layer) => {
-                const { stationId, id, name } = feature.properties;
+                const { stationId, id, name, greatlakes: greatLakes = false } = feature.properties;
                 const [lon, lat] = feature.geometry.coordinates;
-                const station = { id: String(stationId || id), name, lat, lon, layer };
+                const station = { id: String(stationId || id), name, lat, lon, greatLakes, layer };
                 searchableStations.push(station);
                 layer.on('click', () => selectStation(station));
             }

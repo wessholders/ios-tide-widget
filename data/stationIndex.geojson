@@ -222,7 +222,8 @@
             },
             "properties": {
                 "stationId": "8311030",
-                "name": "Ogdensburg"
+                "name": "Ogdensburg",
+                "greatlakes": true
             }
         },
         {
@@ -236,7 +237,8 @@
             },
             "properties": {
                 "stationId": "8311062",
-                "name": "Alexandria Bay"
+                "name": "Alexandria Bay",
+                "greatlakes": true
             }
         },
         {
@@ -2336,7 +2338,8 @@
             },
             "properties": {
                 "stationId": "9014070",
-                "name": "Algonac"
+                "name": "Algonac",
+                "greatlakes": true
             }
         },
         {
@@ -2350,7 +2353,8 @@
             },
             "properties": {
                 "stationId": "9014080",
-                "name": "St. Clair State Police"
+                "name": "St. Clair State Police",
+                "greatlakes": true
             }
         },
         {
@@ -2364,7 +2368,8 @@
             },
             "properties": {
                 "stationId": "9014087",
-                "name": "Dry Dock"
+                "name": "Dry Dock",
+                "greatlakes": true
             }
         },
         {
@@ -2378,7 +2383,8 @@
             },
             "properties": {
                 "stationId": "9014090",
-                "name": "Mouth of the Black River"
+                "name": "Mouth of the Black River",
+                "greatlakes": true
             }
         },
         {
@@ -2392,7 +2398,8 @@
             },
             "properties": {
                 "stationId": "9014098",
-                "name": "Fort Gratiot"
+                "name": "Fort Gratiot",
+                "greatlakes": true
             }
         },
         {
@@ -2406,7 +2413,8 @@
             },
             "properties": {
                 "stationId": "9034052",
-                "name": "St Clair Shores"
+                "name": "St Clair Shores",
+                "greatlakes": true
             }
         },
         {
@@ -2420,7 +2428,8 @@
             },
             "properties": {
                 "stationId": "9044020",
-                "name": "Gibraltar"
+                "name": "Gibraltar",
+                "greatlakes": true
             }
         },
         {
@@ -2434,7 +2443,8 @@
             },
             "properties": {
                 "stationId": "9044030",
-                "name": "Wyandotte"
+                "name": "Wyandotte",
+                "greatlakes": true
             }
         },
         {
@@ -2448,7 +2458,8 @@
             },
             "properties": {
                 "stationId": "9044036",
-                "name": "Fort Wayne"
+                "name": "Fort Wayne",
+                "greatlakes": true
             }
         },
         {
@@ -2462,7 +2473,8 @@
             },
             "properties": {
                 "stationId": "9044049",
-                "name": "Windmill Point"
+                "name": "Windmill Point",
+                "greatlakes": true
             }
         },
         {
@@ -2476,7 +2488,8 @@
             },
             "properties": {
                 "stationId": "9052000",
-                "name": "Cape Vincent"
+                "name": "Cape Vincent",
+                "greatlakes": true
             }
         },
         {
@@ -2490,7 +2503,8 @@
             },
             "properties": {
                 "stationId": "9052030",
-                "name": "Oswego"
+                "name": "Oswego",
+                "greatlakes": true
             }
         },
         {
@@ -2504,7 +2518,8 @@
             },
             "properties": {
                 "stationId": "9052058",
-                "name": "Rochester"
+                "name": "Rochester",
+                "greatlakes": true
             }
         },
         {
@@ -2518,7 +2533,8 @@
             },
             "properties": {
                 "stationId": "9052076",
-                "name": "Olcott"
+                "name": "Olcott",
+                "greatlakes": true
             }
         },
         {
@@ -2532,7 +2548,8 @@
             },
             "properties": {
                 "stationId": "9063007",
-                "name": "Ashland Ave"
+                "name": "Ashland Ave",
+                "greatlakes": true
             }
         },
         {
@@ -2546,7 +2563,8 @@
             },
             "properties": {
                 "stationId": "9063009",
-                "name": "American Falls"
+                "name": "American Falls",
+                "greatlakes": true
             }
         },
         {
@@ -2560,7 +2578,8 @@
             },
             "properties": {
                 "stationId": "9063012",
-                "name": "Niagara Intake"
+                "name": "Niagara Intake",
+                "greatlakes": true
             }
         },
         {
@@ -2574,7 +2593,8 @@
             },
             "properties": {
                 "stationId": "9063020",
-                "name": "Buffalo"
+                "name": "Buffalo",
+                "greatlakes": true
             }
         },
         {
@@ -2588,7 +2608,8 @@
             },
             "properties": {
                 "stationId": "9063028",
-                "name": "Sturgeon Point"
+                "name": "Sturgeon Point",
+                "greatlakes": true
             }
         },
         {
@@ -2602,7 +2623,8 @@
             },
             "properties": {
                 "stationId": "9063038",
-                "name": "Erie, Lake Erie"
+                "name": "Erie, Lake Erie",
+                "greatlakes": true
             }
         },
         {
@@ -2616,7 +2638,8 @@
             },
             "properties": {
                 "stationId": "9063053",
-                "name": "Fairport"
+                "name": "Fairport",
+                "greatlakes": true
             }
         },
         {
@@ -2630,7 +2653,8 @@
             },
             "properties": {
                 "stationId": "9063063",
-                "name": "Cleveland"
+                "name": "Cleveland",
+                "greatlakes": true
             }
         },
         {
@@ -2644,7 +2668,8 @@
             },
             "properties": {
                 "stationId": "9063079",
-                "name": "Marblehead"
+                "name": "Marblehead",
+                "greatlakes": true
             }
         },
         {
@@ -2658,7 +2683,8 @@
             },
             "properties": {
                 "stationId": "9063085",
-                "name": "Toledo"
+                "name": "Toledo",
+                "greatlakes": true
             }
         },
         {
@@ -2672,7 +2698,8 @@
             },
             "properties": {
                 "stationId": "9063090",
-                "name": "Fermi Power Plant"
+                "name": "Fermi Power Plant",
+                "greatlakes": true
             }
         },
         {
@@ -2686,7 +2713,8 @@
             },
             "properties": {
                 "stationId": "9075002",
-                "name": "Lakeport"
+                "name": "Lakeport",
+                "greatlakes": true
             }
         },
         {
@@ -2700,7 +2728,8 @@
             },
             "properties": {
                 "stationId": "9075014",
-                "name": "Harbor Beach"
+                "name": "Harbor Beach",
+                "greatlakes": true
             }
         },
         {
@@ -2714,7 +2743,8 @@
             },
             "properties": {
                 "stationId": "9075035",
-                "name": "Essexville"
+                "name": "Essexville",
+                "greatlakes": true
             }
         },
         {
@@ -2728,7 +2758,8 @@
             },
             "properties": {
                 "stationId": "9075065",
-                "name": "Alpena"
+                "name": "Alpena",
+                "greatlakes": true
             }
         },
         {
@@ -2742,7 +2773,8 @@
             },
             "properties": {
                 "stationId": "9075080",
-                "name": "Mackinaw City"
+                "name": "Mackinaw City",
+                "greatlakes": true
             }
         },
         {
@@ -2756,7 +2788,8 @@
             },
             "properties": {
                 "stationId": "9075099",
-                "name": "De Tour Village"
+                "name": "De Tour Village",
+                "greatlakes": true
             }
         },
         {
@@ -2770,7 +2803,8 @@
             },
             "properties": {
                 "stationId": "9076024",
-                "name": "Rock Cut"
+                "name": "Rock Cut",
+                "greatlakes": true
             }
         },
         {
@@ -2784,7 +2818,8 @@
             },
             "properties": {
                 "stationId": "9076027",
-                "name": "West Neebish Island"
+                "name": "West Neebish Island",
+                "greatlakes": true
             }
         },
         {
@@ -2798,7 +2833,8 @@
             },
             "properties": {
                 "stationId": "9076033",
-                "name": "Little Rapids"
+                "name": "Little Rapids",
+                "greatlakes": true
             }
         },
         {
@@ -2812,7 +2848,8 @@
             },
             "properties": {
                 "stationId": "9076060",
-                "name": "U.S. Slip"
+                "name": "U.S. Slip",
+                "greatlakes": true
             }
         },
         {
@@ -2826,7 +2863,8 @@
             },
             "properties": {
                 "stationId": "9076070",
-                "name": "S.W. Pier, St. Marys River"
+                "name": "S.W. Pier, St. Marys River",
+                "greatlakes": true
             }
         },
         {
@@ -2840,7 +2878,8 @@
             },
             "properties": {
                 "stationId": "9087023",
-                "name": "Ludington"
+                "name": "Ludington",
+                "greatlakes": true
             }
         },
         {
@@ -2854,7 +2893,8 @@
             },
             "properties": {
                 "stationId": "9087031",
-                "name": "Holland"
+                "name": "Holland",
+                "greatlakes": true
             }
         },
         {
@@ -2868,7 +2908,8 @@
             },
             "properties": {
                 "stationId": "9087044",
-                "name": "Calumet Harbor"
+                "name": "Calumet Harbor",
+                "greatlakes": true
             }
         },
         {
@@ -2882,7 +2923,8 @@
             },
             "properties": {
                 "stationId": "9087057",
-                "name": "Milwaukee"
+                "name": "Milwaukee",
+                "greatlakes": true
             }
         },
         {
@@ -2896,7 +2938,8 @@
             },
             "properties": {
                 "stationId": "9087068",
-                "name": "Kewaunee, Lake Michigan"
+                "name": "Kewaunee, Lake Michigan",
+                "greatlakes": true
             }
         },
         {
@@ -2910,7 +2953,8 @@
             },
             "properties": {
                 "stationId": "9087072",
-                "name": "Sturgeon Bay Canal"
+                "name": "Sturgeon Bay Canal",
+                "greatlakes": true
             }
         },
         {
@@ -2924,7 +2968,8 @@
             },
             "properties": {
                 "stationId": "9087077",
-                "name": "Green Bay East"
+                "name": "Green Bay East",
+                "greatlakes": true
             }
         },
         {
@@ -2938,7 +2983,8 @@
             },
             "properties": {
                 "stationId": "9087088",
-                "name": "Menominee"
+                "name": "Menominee",
+                "greatlakes": true
             }
         },
         {
@@ -2952,7 +2998,8 @@
             },
             "properties": {
                 "stationId": "9087096",
-                "name": "Port Inland"
+                "name": "Port Inland",
+                "greatlakes": true
             }
         },
         {
@@ -2966,7 +3013,8 @@
             },
             "properties": {
                 "stationId": "9099004",
-                "name": "Point Iroquois"
+                "name": "Point Iroquois",
+                "greatlakes": true
             }
         },
         {
@@ -2980,7 +3028,8 @@
             },
             "properties": {
                 "stationId": "9099018",
-                "name": "Marquette C.G."
+                "name": "Marquette C.G.",
+                "greatlakes": true
             }
         },
         {
@@ -2994,7 +3043,8 @@
             },
             "properties": {
                 "stationId": "9099044",
-                "name": "Ontonagon"
+                "name": "Ontonagon",
+                "greatlakes": true
             }
         },
         {
@@ -3008,7 +3058,8 @@
             },
             "properties": {
                 "stationId": "9099064",
-                "name": "Duluth"
+                "name": "Duluth",
+                "greatlakes": true
             }
         },
         {
@@ -3022,7 +3073,8 @@
             },
             "properties": {
                 "stationId": "9099090",
-                "name": "Grand Marais, Lake Superior"
+                "name": "Grand Marais, Lake Superior",
+                "greatlakes": true
             }
         },
         {
