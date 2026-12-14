@@ -2,110 +2,195 @@
 let isSidebarOpen = false;
 let highlightedLayer = null;
 
-const defaultMarkerStyle = { radius: 5.5, fillColor: "#3b82f6", color: "#ffffff", weight: 1.5, fillOpacity: 0.85 };
-const activeMarkerStyle = { radius: 8, fillColor: "#ffe600", color: "#ffffff", weight: 2, fillOpacity: 1 };
+// Leaflet positions individual markers on each zoom frame, even during a resize.
+const stationIcon = L.divIcon({ className: 'station-marker', iconSize: [14, 14] });
 
 // --- LEAFLET & MAP SETUP ---
-const map = L.map('map', { zoomControl: false }).setView([39.8283, -98.5795], 4);
-L.control.zoom({ position: 'bottomright' }).addTo(map);
-
-// Keep your internal USACE URL here if you changed it, otherwise OSM
-L.tileLayer('https://{s}.basemaps.cartocdn.com/light_nolabels/{z}/{x}/{y}{r}.png', {
+const texasCoast = [[25.95, -97.65], [30.1, -93.6]];
+const map = L.map('map', { zoomControl: false, zoomSnap: 0.25 })
+    .fitBounds(texasCoast, { padding: [20, 24] });
+const basemap = L.tileLayer('https://basemap.nationalmap.gov/arcgis/rest/services/USGSTopo/MapServer/tile/{z}/{y}/{x}', {
     maxZoom: 19,
-    attribution: '&copy; CARTO'
-}).addTo(map);
+    attribution: '<a href="https://www.usgs.gov/programs/national-geospatial-program/national-map">USGS The National Map</a>'
+});
+const backupMap = L.tileLayer('https://{s}.basemaps.cartocdn.com/light_nolabels/{z}/{x}/{y}{r}.png', {
+    maxZoom: 19,
+    attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors &copy; <a href="https://carto.com/attributions">CARTO</a>'
+});
+const mapStatus = document.getElementById('map-status');
+function checkTiles({ target }) {
+    const tiles = target.getContainer().querySelectorAll('img.leaflet-tile');
+    const missing = [...tiles].filter(tile => tile.complete && !tile.naturalWidth);
+    // Don't discard a working map just because a single request failed.
+    if (target === basemap && missing.length && missing.length === tiles.length) {
+        // Leaflet still needs the layer until its load handler returns.
+        queueMicrotask(() => {
+            basemap.remove();
+            backupMap.addTo(map);
+        });
+        return;
+    }
+    mapStatus.hidden = !missing.length;
+}
+basemap.on('load', checkTiles);
+backupMap.on('load', checkTiles);
+document.getElementById('retry-map').addEventListener('click', () => {
+    mapStatus.hidden = true;
+    backupMap.remove();
+    if (map.hasLayer(basemap)) basemap.redraw();
+    else basemap.addTo(map);
+});
+basemap.addTo(map);
 
-// Observe Map Container resizing to keep Leaflet smooth during sidebar transition
 const resizeObserver = new ResizeObserver(() => {
-    map.invalidateSize();
+    map.invalidateSize({ debounceMoveend: true });
 });
 resizeObserver.observe(document.getElementById('map'));
 
 const searchableStations = [];
 const searchInput = document.getElementById('station-search');
 const resultsContainer = document.getElementById('search-results');
-let activeStationPopup = null;
+const sidebarContent = document.getElementById('sidebar-content');
 
-// --- TIDE WIDGET LOGIC ---
+// --- DATA FETCHING LOGIC ---
 const TIDE_CONFIG = {
     app: 'WebGIS_Tide_App',
     base: 'https://api.tidesandcurrents.noaa.gov/api/prod/datagetter'
 };
 
-function getNOAADateRange() {
-    const now = new Date();
-    const yesterday = new Date(now); yesterday.setDate(now.getDate() - 1);
-    const tomorrow = new Date(now); tomorrow.setDate(now.getDate() + 1);
-    const format = (d) => `${d.getFullYear()}${String(d.getMonth() + 1).padStart(2, '0')}${String(d.getDate()).padStart(2, '0')}`;
-    return { begin: format(yesterday), end: format(tomorrow) };
+const dayMs = 86400000;
+const deviceTime = new Intl.DateTimeFormat(undefined, { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
+
+function noaaDate(time) {
+    return new Date(time).toISOString().slice(0, 10).replaceAll('-', '');
 }
 
 function parseNOAATime(timeStr) {
-    if (!timeStr) return 0;
-    const [datePart, timePart] = timeStr.split(' ');
-    const [y, m, d] = datePart.split('-').map(Number);
-    const [hr, min] = timePart.split(':').map(Number);
-    return new Date(y, m - 1, d, hr, min).getTime();
+    return Date.parse(timeStr.replace(' ', 'T') + 'Z');
 }
 
-async function getTideData(stationId, container) {
-    const dates = getNOAADateRange();
-    const common = `&time_zone=lst&units=english&datum=MLLW&format=json&application=${TIDE_CONFIG.app}`;
-    const station = `&station=${stationId}`;
-
-    const urls = {
-        hilo: `${TIDE_CONFIG.base}?product=predictions&interval=hilo&begin_date=${dates.begin}&end_date=${dates.end}${station}${common}`,
-        pred: `${TIDE_CONFIG.base}?product=predictions&begin_date=${dates.begin}&end_date=${dates.end}${station}${common}`,
-        obs: `${TIDE_CONFIG.base}?product=water_level&begin_date=${dates.begin}&end_date=${dates.end}${station}${common}`
-    };
-
+async function getWeatherData(lat, lon) {
+    const url = `https://api.open-meteo.com/v1/forecast?latitude=${lat.toFixed(4)}&longitude=${lon.toFixed(4)}&daily=sunrise,sunset&timezone=auto&timeformat=unixtime&past_days=2&forecast_days=2`;
     try {
-        const [hRes, pRes, oRes] = await Promise.all([
-            fetch(urls.hilo).then(r => r.json()),
-            fetch(urls.pred).then(r => r.json()),
-            fetch(urls.obs).then(r => r.json()).catch(() => ({ data: [] }))
-        ]);
-
-        for (const res of [hRes, pRes]) {
-            if (res.error) throw new Error(res.error.message || `Failed to fetch prediction data for station ${stationId}`);
-        }
-
-        const nowMs = new Date().getTime();
-        const twelveHoursMs = 12 * 60 * 60 * 1000;
-        const startWindow = nowMs - twelveHoursMs;
-        const endWindow = nowMs + twelveHoursMs;
-
-        const filterToWindow = (dataArray) => (Array.isArray(dataArray) ? dataArray.filter(d => {
-            const t = parseNOAATime(d.t);
-            return t >= startWindow && t <= endWindow;
-        }) : []);
-
-        return {
-            hilo: filterToWindow(hRes.predictions),
-            pred: filterToWindow(pRes.predictions),
-            obs: filterToWindow(oRes.data || []),
-            window: { start: startWindow, end: endWindow, total: endWindow - startWindow }
-        };
-    } catch (e) {
-        renderError(e.message, container.querySelector('.chart-container'));
+        const response = await fetch(url, { signal: AbortSignal.timeout(4000) });
+        if (!response.ok) return null;
+        const { daily } = await response.json();
+        return ['sunrise', 'sunset'].flatMap(type => daily[type]
+            .filter(Number.isFinite)
+            .map(seconds => ({ type, time: seconds * 1000 })))
+            .sort((a, b) => a.time - b.time);
+    } catch {
         return null;
     }
 }
 
-function drawChart(data, container) {
-    const { obs, pred, window } = data;
-    if (!pred || pred.length < 2) {
-        container.innerHTML = "<p style='text-align:center; padding-top:40px;'>No prediction data available.</p>";
+// NOAA solar equations for stations where the weather service is unavailable.
+// https://gml.noaa.gov/grad/solcalc/solareqns.PDF
+function estimateSunEvents(lat, lon, start, end) {
+    const rad = Math.PI / 180;
+    const events = [];
+    let polarNight = false;
+    const midnight = Math.floor(start / dayMs) * dayMs;
+    for (let day = midnight - dayMs; day <= end + dayMs; day += dayMs) {
+        const year = new Date(day).getUTCFullYear();
+        const jan = Date.UTC(year, 0, 1);
+        const g = 2 * Math.PI * (day - jan) / (Date.UTC(year + 1, 0, 1) - jan);
+        const correction = 229.18 * (0.000075 + 0.001868 * Math.cos(g) - 0.032077 * Math.sin(g)
+            - 0.014615 * Math.cos(2*g) - 0.040849 * Math.sin(2*g));
+        const decl = 0.006918 - 0.399912 * Math.cos(g) + 0.070257 * Math.sin(g)
+            - 0.006758 * Math.cos(2*g) + 0.000907 * Math.sin(2*g)
+            - 0.002697 * Math.cos(3*g) + 0.00148 * Math.sin(3*g);
+        const cosHour = Math.cos(90.833 * rad) / (Math.cos(lat * rad) * Math.cos(decl))
+            - Math.tan(lat * rad) * Math.tan(decl);
+        const noon = day + (720 - 4 * lon - correction) * 60000;
+        if (Math.abs(cosHour) > 1) {
+            if (Math.abs(noon - start) <= dayMs / 2) polarNight = cosHour > 1;
+            continue;
+        }
+        const halfDay = 4 * Math.acos(cosHour) / rad * 60000;
+        events.push({ type: 'sunrise', time: noon - halfDay }, { type: 'sunset', time: noon + halfDay });
+    }
+    return { events, polarNight };
+}
+
+async function getTideData(stationId) {
+    const now = Date.now();
+    const start = now - dayMs / 2;
+    const end = now + dayMs / 2;
+
+    async function request(product, datum) {
+        const observations = product === 'water_level';
+        const beginDate = noaaDate(observations ? now - dayMs : start);
+        const endDate = noaaDate(observations ? now : end);
+        const url = `${TIDE_CONFIG.base}?product=${product}&begin_date=${beginDate}&end_date=${endDate}&station=${stationId}&time_zone=gmt&units=english&datum=${datum}&format=json&application=${TIDE_CONFIG.app}`;
+        try {
+            const response = await fetch(url);
+            // NOAA lists supported datums in the JSON body of a 400 response.
+            if (!response.ok && response.status !== 400) return null;
+            return await response.json();
+        } catch {
+            // Each product can still be displayed if another request fails.
+            return null;
+        }
+    }
+
+    function readings(rows, from, to) {
+        return (rows || []).filter(row => {
+            if (!row.t || !Number.isFinite(parseFloat(row.v))) return false;
+            const time = parseNOAATime(row.t);
+            return time >= from && time <= to;
+        });
+    }
+
+    const [levels, predictions, extrema] = await Promise.all([
+        request('water_level', 'MLLW'),
+        request('predictions', 'MLLW'),
+        request('predictions&interval=hilo', 'MLLW')
+    ]);
+
+    const pred = readings(predictions?.predictions, start, end);
+    const hilo = readings(extrema?.predictions, start, end);
+    const observedOnly = !pred.length && !hilo.length;
+    const window = observedOnly
+        ? { start: now - dayMs, end: now, total: dayMs }
+        : { start, end, total: dayMs };
+
+    let datum = 'MLLW';
+    let obs = readings(levels?.data, window.start, now);
+    // Never combine MSL observations with MLLW heights on the same axis.
+    if (observedOnly && !obs.length && /datum.*\bMSL\b/i.test(levels?.error?.message || '')) {
+        datum = 'MSL';
+        const fallback = await request('water_level', datum);
+        obs = readings(fallback?.data, window.start, now);
+    }
+    if (!obs.length && observedOnly) return null;
+    return { obs, pred, hilo, datum, observedOnly, window };
+}
+
+function drawChart(data, weatherData, container, polarNight = false) {
+    const { obs, pred, window, observedOnly } = data;
+    if (!obs.length && !pred.length) {
+        container.textContent = 'Only high and low tide predictions are available.';
         return;
     }
 
-    const width = 370, height = 150, padL = 40, padB = 25, padT = 10, padR = 15;
+    const width = 370, height = 167, padL = 40, padB = 25, padT = 37, padR = 22;
     const drawW = width - padL - padR, drawH = height - padT - padB;
+
+    const timeToX = (time) => ((time - window.start) / window.total) * drawW + padL;
+
     const allVals = [...obs.map(d => parseFloat(d.v)), ...pred.map(d => parseFloat(d.v))];
-    const min = Math.min(...allVals), max = Math.max(...allVals), range = (max - min) || 1;
+    let min = Math.min(...allVals), max = Math.max(...allVals);
+    if (min === max) {
+        min -= 0.01;
+        max += 0.01;
+    }
+    const range = max - min;
+    const nowTick = observedOnly ? 4 : 2;
+    const nowX = padL + drawW * nowTick / 4;
 
     const mapToTimeline = (array) => array.map(d => ({
-        x: ((parseNOAATime(d.t) - window.start) / window.total) * drawW + padL,
+        x: timeToX(parseNOAATime(d.t)),
         y: drawH - ((parseFloat(d.v) - min) / range) * drawH + padT
     }));
     
@@ -124,7 +209,25 @@ function drawChart(data, container) {
         return d;
     };
 
+    // Use the last transition before the chart, or infer it from the next one.
+    const previous = weatherData.filter(event => event.time <= window.start).at(-1);
+    const next = weatherData.find(event => event.time > window.start);
+    const startsAtNight = previous ? previous.type === 'sunset' : next?.type === 'sunrise' || polarNight;
+    let nightStart = startsAtNight ? window.start : null;
+    let nightRects = '';
+    for (const event of [...weatherData, { type: 'end', time: window.end }]) {
+        if (event.time <= window.start || event.time > window.end) continue;
+        if (event.type === 'sunset') {
+            if (event.time < window.end) nightStart = event.time;
+        } else if (nightStart !== null) {
+            const x = timeToX(nightStart);
+            nightRects += `<rect x="${x}" y="${padT}" width="${timeToX(event.time) - x}" height="${drawH}" fill="#1e293b" fill-opacity="0.08" />`;
+            nightStart = null;
+        }
+    }
+
     container.innerHTML = `<svg viewBox="0 0 ${width} ${height}" preserveAspectRatio="xMidYMid meet">
+        ${nightRects}
         ${[min, (min+max)/2, max].map(v => {
             const y = drawH - ((v - min) / range) * drawH + padT;
             return `<line class="grid-line" x1="${padL}" y1="${y}" x2="${width - padR}" y2="${y}" /><text class="axis-label" x="${padL-5}" y="${y+3}" text-anchor="end">${v.toFixed(2)}</text>`;
@@ -132,14 +235,28 @@ function drawChart(data, container) {
         ${[0, 1, 2, 3, 4].map(i => {
             const tickT = new Date(window.start + i * (6 * 60 * 60 * 1000));
             const x = (i / 4) * drawW + padL;
-            const label = (i === 2) ? "NOW" : `${String(tickT.getHours()).padStart(2, '0')}:00`;
+            const label = i === nowTick ? 'NOW' : deviceTime.format(tickT);
             return `<text class="axis-label" x="${x}" y="${height - 5}" text-anchor="middle">${label}</text>`;
         }).join('')}
-        <line x1="${padL + drawW/2}" y1="${padT}" x2="${padL + drawW/2}" y2="${drawH + padT}" stroke="#e2e8f0" stroke-dasharray="2 2" />
-        <path d="${getPath(predPoints)}" fill="none" stroke="#94a3b8" stroke-width="2" stroke-dasharray="4 4" />
-        <path d="${getPath(obsPoints)}" fill="none" stroke="#3b82f6" stroke-width="3" />
+        <line x1="${nowX}" y1="${padT}" x2="${nowX}" y2="${drawH + padT}" stroke="#e2e8f0" stroke-dasharray="2 2" />
+
+        ${weatherData.map(e => {
+            if (e.time < window.start || e.time > window.end) return '';
+            const x = timeToX(e.time);
+            const label = e.type.charAt(0).toUpperCase() + e.type.slice(1);
+            return `<g text-anchor="middle">
+                <line x1="${x}" y1="${padT}" x2="${x}" y2="${drawH + padT}" stroke-dasharray="2 2" stroke="${e.type === 'sunrise' ? '#f59e0b' : '#4f46e5'}" stroke-width="1" />
+                <text class="axis-label" x="${x}" y="${padT - 24}">${label}</text>
+                <text class="sun-time" x="${x}" y="${padT - 7}">${deviceTime.format(e.time)}</text>
+            </g>`;
+        }).join('')}
+
+        ${predPoints.length ? `<path d="${getPath(predPoints)}" fill="none" stroke="#94a3b8" stroke-width="2" stroke-dasharray="4 4" />` : ''}
+        ${obsPoints.length ? `<path d="${getPath(obsPoints)}" fill="none" stroke="#3b82f6" stroke-width="3" />` : ''}
+        ${observedOnly ? `<circle cx="${obsPoints.at(-1).x}" cy="${obsPoints.at(-1).y}" r="3.5" fill="#3b82f6" />` : ''}
     </svg>`;
 }
+
 
 function renderList(hilo, container) {
     if (!hilo || hilo.length === 0) { container.innerHTML = "<p style='text-align:center; padding:10px;'>No high/low tides in window.</p>"; return; }
@@ -147,7 +264,7 @@ function renderList(hilo, container) {
         <div class="tide-row">
             <div>
                 <span class="tide-type ${p.type}">${p.type === 'H' ? '▲ High' : '▼ Low'}</span>
-                <span class="tide-time">${p.t.split(' ')[1]}</span>
+                <span class="tide-time">${deviceTime.format(parseNOAATime(p.t))}</span>
             </div>
             <div class="tide-val">${parseFloat(p.v).toFixed(2)} <small>ft</small></div>
         </div>
@@ -155,85 +272,124 @@ function renderList(hilo, container) {
 }
 
 function renderError(msg, container) {
-    container.innerHTML = `<div style="color:red; font-size:12px; text-align:center; padding:20px;">⚠️ Error: ${msg}</div>`;
+    container.textContent = msg;
+    container.classList.add('chart-error');
 }
 
-async function initTideWidget(stationId, stationName, container, isSidebarContext = false) {
+async function initTideWidget(station, container, isSidebarContext = false) {
+    const { id, name: stationName, lat, lon } = station;
     container.innerHTML = `
         <div class="app-container">
             <header>
                 <h1>${stationName}</h1>
-                <p class="subtitle">Observed vs. Predicted (MLLW)</p>
+                <p class="subtitle">Loading water levels…</p>
             </header>
             <div class="card-content">
-                <div class="legend">
-                    <span class="legend-item"><span class="dot obs"></span> Observed</span>
-                    <span class="legend-item"><span class="dot pred"></span> Predicted</span>
-                </div>
+                <div class="legend"></div>
                 <div class="chart-container"><div class="loader"></div></div>
                 <div class="tide-display"></div>
                 ${!isSidebarContext ? `<button class="btn-more-data">More Data &rarr;</button>` : ''}
             </div>
         </div>`;
 
-    const data = await getTideData(stationId, container);
-    if (data) {
-        drawChart(data, container.querySelector('.chart-container'));
-        renderList(data.hilo, container.querySelector('.tide-display'));
+    // Keep each request tied to its own DOM nodes, even if the sidebar is reused.
+    const chart = container.querySelector('.chart-container');
+    const subtitle = container.querySelector('.subtitle');
+    const legend = container.querySelector('.legend');
+    const list = container.querySelector('.tide-display');
+    const button = container.querySelector('.btn-more-data');
+    if (button) button.addEventListener('click', () => openSidebar(station, container));
+
+    const weather = getWeatherData(lat, lon);
+    const tides = await getTideData(id);
+    if (!chart.isConnected) return;
+    if (!tides) {
+        subtitle.textContent = 'Water levels';
+        renderError('No water levels or tide predictions are available right now.', chart);
+        return;
     }
 
-    if (!isSidebarContext) {
-        const btn = container.querySelector('.btn-more-data');
-        if (btn) btn.addEventListener('click', () => openSidebar(stationId, stationName));
+    const { obs, pred, hilo, datum, observedOnly } = tides;
+    if (observedOnly) {
+        subtitle.textContent = `Last 24 hours (${datum}) · Device time`;
+        legend.innerHTML = '<span class="legend-item"><span class="dot obs"></span> Observed water levels only</span>';
+        const latest = obs.at(-1);
+        list.innerHTML = `<div class="tide-row">
+            <div>Latest observation<span class="tide-time">${deviceTime.format(parseNOAATime(latest.t))}</span></div>
+            <div class="tide-val">${parseFloat(latest.v).toFixed(2)} <small>ft ${datum}</small></div>
+        </div>`;
+    } else {
+        const title = obs.length ? 'Observed vs. Predicted' : 'Tide predictions';
+        subtitle.textContent = `${title} (${datum}) · Device time`;
+        if (obs.length) legend.innerHTML = '<span class="legend-item"><span class="dot obs"></span> Observed</span>';
+        if (pred.length) legend.insertAdjacentHTML('beforeend', '<span class="legend-item"><span class="dot pred"></span> Predicted</span>');
+        renderList(hilo, list);
     }
+    const { start, end } = tides.window;
+    const estimate = estimateSunEvents(lat, lon, start, end);
+    drawChart(tides, estimate.events, chart, estimate.polarNight);
+    const events = await weather;
+    if (events?.length && chart.isConnected) drawChart(tides, events, chart);
 }
 
-// --- MAP HIGHLIGHTING & CENTERING ---
+// --- MAP & UI LOGIC ---
 function setHighlight(layer) {
     if (highlightedLayer) {
-        highlightedLayer.setStyle(defaultMarkerStyle);
+        highlightedLayer.getElement().classList.remove('is-selected');
+        highlightedLayer.setZIndexOffset(0);
     }
+    highlightedLayer = layer;
     if (layer) {
-        layer.setStyle(activeMarkerStyle);
-        layer.bringToFront();
-        highlightedLayer = layer;
+        layer.getElement().classList.add('is-selected');
+        layer.setZIndexOffset(1000);
     }
 }
 
-function centerMapOnPopup(latlng, zoomLevel) {
-    const targetZoom = zoomLevel || map.getZoom();
-    const pxPoint = map.project(latlng, targetZoom);
-    pxPoint.y -= 190; // Offset for popup height
-    const targetLatLng = map.unproject(pxPoint, targetZoom);
-    map.flyTo(targetLatLng, targetZoom, { animate: true, duration: 0.8 });
-}
-
-// --- SIDEBAR LOGIC ---
-function openSidebar(stationId, stationName) {
-    const match = searchableStations.find(s => s.id === String(stationId));
-    if (!match) return;
-
+function openSidebar(station, popupContent) {
     isSidebarOpen = true;
     document.body.classList.add('show-sidebar');
+    // Move the existing widget, including any pending requests, into the sidebar.
+    popupContent.querySelector('.btn-more-data').remove();
+    sidebarContent.replaceChildren(popupContent);
+    sidebarContent.scrollTop = 0;
     map.closePopup();
-    
-    setHighlight(match.layer);
-    
-    // Pan map to center marker in the new Shrunk Map view.
-    map.flyTo(match.layer.getLatLng(), 8, { animate: true, duration: 0.6 });
-
-    const contentContainer = document.getElementById('sidebar-content');
-    initTideWidget(stationId, stationName, contentContainer, true);
+    map.flyTo(station.layer.getLatLng(), Math.max(8, map.getZoom()), { duration: 1 });
 }
 
 document.getElementById('close-sidebar').addEventListener('click', (e) => {
     e.preventDefault();
     isSidebarOpen = false;
     document.body.classList.remove('show-sidebar');
+    sidebarContent.replaceChildren();
     setHighlight(null);
 });
 
-// --- GEOJSON FETCH & MAP INTERACTION ---
+function selectStation(station, fromSearch = false) {
+    const latlng = station.layer.getLatLng();
+    // Leaflet fires popupclose synchronously. Clear the old selection first.
+    map.closePopup();
+    setHighlight(station.layer);
+    if (isSidebarOpen) {
+        map.flyTo(latlng, 8, { duration: 0.8 });
+        sidebarContent.scrollTop = 0;
+        initTideWidget(station, sidebarContent, true);
+        return;
+    }
+
+    const zoom = fromSearch ? 8 : map.getZoom();
+    const center = map.project(latlng, zoom);
+    center.y -= Math.min(300, map.getSize().y / 2 - 48);
+    map.flyTo(map.unproject(center, zoom), zoom, { duration: 0.8 });
+    const popupContent = document.createElement('div');
+    L.popup({ className: 'tide-widget-popup', autoPan: false })
+        .setLatLng(latlng).setContent(popupContent).openOn(map);
+    initTideWidget(station, popupContent);
+}
+
+map.on('popupclose', () => {
+    if (!isSidebarOpen) setHighlight(null);
+});
+
 fetch('./data/stationIndex.geojson')
     .then(response => {
         if (!response.ok) throw new Error("Failed to load GeoJSON.");
@@ -241,80 +397,20 @@ fetch('./data/stationIndex.geojson')
     })
     .then(data => {
         L.geoJSON(data, {
-            pointToLayer: (feature, latlng) => L.circleMarker(latlng, defaultMarkerStyle),
+            pointToLayer: (feature, latlng) => L.marker(latlng, {
+                icon: stationIcon,
+                title: feature.properties.name
+            }),
             onEachFeature: (feature, layer) => {
-                const props = feature.properties;
-                if (props) {
-                    const id = props.stationId || props.id;
-                    const name = props.name;
-
-                    searchableStations.push({ id: String(id), name: String(name), layer: layer });
-                    
-                    layer.on('click', (e) => {
-                        if (isSidebarOpen) {
-                            // Direct to Sidebar
-                            setHighlight(layer);
-                            map.flyTo(e.latlng, 8, { animate: true, duration: 0.8 });
-                            const contentContainer = document.getElementById('sidebar-content');
-                            initTideWidget(id, name, contentContainer, true);
-                        } else {
-                            // Standard Popup
-                            setHighlight(layer);
-                            centerMapOnPopup(e.latlng);
-                            
-                            const popupContent = document.createElement('div');
-                            activeStationPopup = L.popup({
-                                    className: 'tide-widget-popup',
-                                    minWidth: 420,
-                                    autoPan: false
-                                })
-                                .setLatLng(e.latlng)
-                                .setContent(popupContent)
-                                .openOn(map);
-                            
-                            initTideWidget(id, name, popupContent, false);
-                        }
-                    });
-                }
+                const { stationId, id, name } = feature.properties;
+                const [lon, lat] = feature.geometry.coordinates;
+                const station = { id: String(stationId || id), name, lat, lon, layer };
+                searchableStations.push(station);
+                layer.on('click', () => selectStation(station));
             }
         }).addTo(map);
     })
     .catch(error => console.error(error));
-
-// When the popup closes manually (via 'x' or clicking away), remove the highlight
-map.on('popupclose', () => {
-    if (!isSidebarOpen) setHighlight(null);
-});
-
-// --- SEARCH LOGIC ---
-function openStationPopup(match) {
-    const latlng = match.layer.getLatLng();
-    setHighlight(match.layer);
-
-    if (isSidebarOpen) {
-        map.flyTo(latlng, 8, { animate: true, duration: 1.2 });
-        const contentContainer = document.getElementById('sidebar-content');
-        initTideWidget(match.id, match.name, contentContainer, true);
-    } else {
-        centerMapOnPopup(latlng, 8);
-        setTimeout(() => {
-            const popupContent = document.createElement('div');
-            activeStationPopup = L.popup({
-                    className: 'tide-widget-popup',
-                    minWidth: 420,
-                    autoPan: false
-                })
-                .setLatLng(latlng)
-                .setContent(popupContent)
-                .openOn(map);
-            
-            initTideWidget(match.id, match.name, popupContent, false);
-        }, 800);
-    }
-
-    searchInput.value = match.name;
-    resultsContainer.style.display = 'none';
-}
 
 searchInput.addEventListener('input', function(e) {
     const query = e.target.value.toLowerCase();
@@ -331,7 +427,12 @@ searchInput.addEventListener('input', function(e) {
             const div = document.createElement('div');
             div.className = 'result-item';
             div.innerHTML = `<span class="result-name">${match.name}</span><span class="result-id">ID: ${match.id}</span>`;
-            div.onclick = () => openStationPopup(match);
+            div.onclick = () => {
+                searchInput.value = match.name;
+                searchInput.blur();
+                resultsContainer.style.display = 'none';
+                selectStation(match, true);
+            };
             resultsContainer.appendChild(div);
         });
     } else {
